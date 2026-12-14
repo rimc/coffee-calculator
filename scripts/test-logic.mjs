@@ -99,7 +99,7 @@ eq("pace po(20) t=57.5 === 112.4", paceAt(RECIPES.pourOver, 20, 57.5).target, 11
 eq("pace po(20) t=100 === 310.8", paceAt(RECIPES.pourOver, 20, 100).target, 310.8);
 eq("pace po(20) t=110 is null (drawdown)", paceAt(RECIPES.pourOver, 20, 110), null);
 eq("pace po(60) t=60 === 374.7", paceAt(RECIPES.pourOver, 60, 60).target, 374.7);
-eq("pace fp(30) t=120 === 235", paceAt(RECIPES.frenchPress, 30, 120).target, 235);
+eq("pace fp(30) fill not paced", paceAt(RECIPES.frenchPress, 30, 10), null);
 eq("pace fp(30) t=300 is null (stir)", paceAt(RECIPES.frenchPress, 30, 300), null);
 eq("pace iced(32.5) t=100 === 181.5", paceAt(RECIPES.iced, 32.5, 100).target, 181.5);
 

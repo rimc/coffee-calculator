@@ -416,7 +416,7 @@ const RECIPES = {
     notes: "~2 heaping tbsp at default dose.",
     totalDuration: 540,
     steps: [
-      { at: 0,   label: "Pour water",   targetFn: d => `Add ${Math.round(d*15.67)} g hot water`, pour: { to: d => d*15.67 } },
+      { at: 0,   label: "Pour water",   targetFn: d => `Add ${Math.round(d*15.67)} g hot water` },
       { at: 240, label: "Stir / scoop", targetFn: () => "Stir, scoop the crust" },
       { at: 540, label: "Press",        targetFn: () => "Plunge just past surface, pour" },
     ],
@@ -1118,7 +1118,7 @@ function runTests() {
   eq("pace po(20) t=40 === 44.4", paceAt(RECIPES.pourOver, 20, 40).target, 44.4);
   eq("pace po(20) t=57.5 === 112.4", paceAt(RECIPES.pourOver, 20, 57.5).target, 112.4);
   eq("pace po(20) t=110 is null", paceAt(RECIPES.pourOver, 20, 110), null);
-  eq("pace fp(30) t=120 === 235", paceAt(RECIPES.frenchPress, 30, 120).target, 235);
+  eq("pace fp(30) not paced", paceAt(RECIPES.frenchPress, 30, 10), null);
 
   // Render
   let lines = [];
