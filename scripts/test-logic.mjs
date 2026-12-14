@@ -33,10 +33,10 @@ const document = { addEventListener: () => {} };
 `;
 
 eval(sandbox + trimmed + `
-globalThis._tests = { RECIPES, derive, currentStepFor, clampDose };
+globalThis._tests = { RECIPES, derive, currentStepFor, clampDose, doseFromCups, cupsFromDose, maxCups, paceAt };
 `);
 
-const { RECIPES, derive, currentStepFor, clampDose } = globalThis._tests;
+const { RECIPES, derive, currentStepFor, clampDose, doseFromCups, cupsFromDose, maxCups, paceAt } = globalThis._tests;
 
 let pass = 0, fail = 0;
 function eq(label, actual, expected) {
@@ -81,6 +81,27 @@ eq("po step 2 target", RECIPES.pourOver.steps[2].targetFn(20), "Pour to 333 g");
 eq("fp step 0 target", RECIPES.frenchPress.steps[0].targetFn(30), "Add 470 g hot water");
 eq("iced step 0 target", RECIPES.iced.steps[0].targetFn(32.5), "Ice 200 g, bloom 65-98 g");
 eq("iced step 1 target", RECIPES.iced.steps[1].targetFn(32.5), "Pour to 300 g hot water");
+
+// Cups: 1 cup = 240 ml brewed, grounds absorb 2 g water per g
+eq("doseFromCups(po, 1) === 16.5", doseFromCups(RECIPES.pourOver, 1), 16.5);
+eq("doseFromCups(iced, 2) === 36", doseFromCups(RECIPES.iced, 2), 36);
+eq("doseFromCups(fp, 2) === 35", doseFromCups(RECIPES.frenchPress, 2), 35);
+eq("cupsFromDose(po, 16.5)*10 === 10", Math.round(cupsFromDose(RECIPES.pourOver, 16.5) * 10), 10);
+eq("doseFromCups never exceeds max", doseFromCups(RECIPES.pourOver, maxCups(RECIPES.pourOver)) <= 200, true);
+eq("doseFromCups(coldBrew, 100) clamps to 200", doseFromCups(RECIPES.coldBrew, 100), 200);
+
+// Pour pace: ramp at 6 g/s (French press 10 g/s), then hold
+eq("pace po(20) t=0 === 0", paceAt(RECIPES.pourOver, 20, 0).target, 0);
+eq("pace po(20) t=4 === 24", paceAt(RECIPES.pourOver, 20, 4).target, 24);
+eq("pace po(20) t=40 holds 50", paceAt(RECIPES.pourOver, 20, 40).target, 50);
+eq("pace po(20) t=40 not pouring", paceAt(RECIPES.pourOver, 20, 40).pouring, false);
+eq("pace po(20) t=57.5 === 125", paceAt(RECIPES.pourOver, 20, 57.5).target, 125);
+eq("pace po(20) t=100 === 333", paceAt(RECIPES.pourOver, 20, 100).target, 333);
+eq("pace po(20) t=110 is null (drawdown)", paceAt(RECIPES.pourOver, 20, 110), null);
+eq("pace po(60) pour 1 squeezed into window", paceAt(RECIPES.pourOver, 60, 60).target, 374.7);
+eq("pace fp(30) t=47 === 470", Math.round(paceAt(RECIPES.frenchPress, 30, 47).target), 470);
+eq("pace fp(30) t=300 is null (stir)", paceAt(RECIPES.frenchPress, 30, 300), null);
+eq("pace iced(32.5) t=100 === 300", paceAt(RECIPES.iced, 32.5, 100).target, 300);
 
 console.log("\nTotal: " + pass + " pass, " + fail + " fail");
 process.exit(fail === 0 ? 0 : 1);

@@ -1,12 +1,12 @@
 # coffee-calculator
 
-A single-file HTML brewing companion that scales four coffee recipes (pour over, French press, Japanese-style iced, cold brew) from one input (dose in grams) and walks the brew with an audio-cued timer. Mobile-first, deployed live on GitHub Pages.
+A single-file HTML brewing companion that scales four coffee recipes (pour over, French press, Japanese-style iced, cold brew) from one input (dose in grams, or cups of brewed coffee) and walks the brew with an audio-cued timer. Mobile-first, deployed live on GitHub Pages.
 
 ## Project Context
 
 - **Stack**: one file, `index.html` - inline CSS + JS, no build step, no dependencies, no network calls at runtime. Zero framework.
 - **`package.json`** exposes two scripts: `npm test` (runs `scripts/test-logic.mjs`, headless logic tests) and `npm run sync` (runs `scripts/sync-to-vault.mjs`, copies `index.html` to the Obsidian vault's offline-backup path).
-- **Recipes** live in the `RECIPES` object near the top of the `<script>` block in `index.html`. Each recipe: `defaultDose` (g), `ratio` (water = dose * ratio), `grind`, `notes`, `steps[]` (each with `at` seconds, `label`, `targetFn(dose)`). To add one: add to `RECIPES`, add its id to `RECIPE_ORDER`, extend `derive()` / the amounts-table block in `renderSetup()` if summary fields differ.
+- **Recipes** live in the `RECIPES` object near the top of the `<script>` block in `index.html`. Each recipe: `defaultDose` (g), `ratio` (water = dose * ratio), `grind`, `notes`, `steps[]` (each with `at` seconds, `label`, `targetFn(dose)`, and for pours an optional `pour: { to(dose), rate }` that drives the live scale-pace readout via `paceAt()`; default rate 6 g/s). Dose can be entered in grams or cups: 1 cup = 240 ml brewed, with grounds absorbing 2 g water per g (`doseFromCups()`). To add one: add to `RECIPES`, add its id to `RECIPE_ORDER`, extend `derive()` / the amounts-table block in `renderSetup()` if summary fields differ.
 - **Run locally**: just open `index.html` in a browser. **In-browser tests**: append `?test` to the URL - a pass/fail summary injects at the top of the page. **Headless tests**: `npm test`.
 - **Deploy**: GitHub Pages serves straight from `main` - `git push` and Pages rebuilds in 30-90s. Live at https://rimc.github.io/coffee-calculator/. `.nojekyll` tells Pages to skip Jekyll processing.
 - **Design docs in-repo**: `PRODUCT.md` (strategy/brand/personas) and `DESIGN.md` + `DESIGN.json` (visual system) - read these before UI changes, they encode deliberate anti-patterns (no gamification, no streaks, no dense pro-barista dashboards; warm/unhurried/kitchen-at-6am tone).

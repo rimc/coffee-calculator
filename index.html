@@ -121,6 +121,39 @@
     font-weight: 400;
     margin-left: 2px;
   }
+  .dose-sub {
+    font-size: 13px;
+    color: var(--fg-muted);
+    margin-top: 6px;
+  }
+  .dose-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+  .dose-head .label { margin-bottom: 0; }
+  .mode-pills { gap: 4px; flex-wrap: nowrap; }
+  .mode-pills .pill {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 16px;
+    font-size: 13px;
+  }
+  .timer-scale {
+    font-size: 30px;
+    font-weight: 600;
+    color: var(--fg);
+    line-height: 1.1;
+    margin-top: 8px;
+  }
+  .timer-scale small {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--fg-muted);
+    margin-left: 2px;
+  }
   .dose-buttons {
     display: flex;
     gap: 8px;
@@ -368,9 +401,9 @@ const RECIPES = {
     notes: "Rinse/preheat dripper. Hotter water for lighter roast.",
     totalDuration: 150,
     steps: [
-      { at: 0,   label: "Bloom",    targetFn: d => `${Math.round(d*2)}-${Math.round(d*3)} g, swirl` },
-      { at: 45,  label: "Pour 1",   targetFn: d => `Pour to ${Math.round(d*16.65*0.6)} g` },
-      { at: 75,  label: "Pour 2",   targetFn: d => `Pour to ${Math.round(d*16.65)} g` },
+      { at: 0,   label: "Bloom",    targetFn: d => `${Math.round(d*2)}-${Math.round(d*3)} g, swirl`, pour: { to: d => d*2.5 } },
+      { at: 45,  label: "Pour 1",   targetFn: d => `Pour to ${Math.round(d*16.65*0.6)} g`, pour: { to: d => d*16.65*0.6 } },
+      { at: 75,  label: "Pour 2",   targetFn: d => `Pour to ${Math.round(d*16.65)} g`, pour: { to: d => d*16.65 } },
       { at: 105, label: "Drawdown", complete: true, targetFn: () => "Stir, swirl, let it draw" },
     ],
   },
@@ -383,7 +416,7 @@ const RECIPES = {
     notes: "~2 heaping tbsp at default dose.",
     totalDuration: 540,
     steps: [
-      { at: 0,   label: "Pour water",   targetFn: d => `Add ${Math.round(d*15.67)} g hot water` },
+      { at: 0,   label: "Pour water",   targetFn: d => `Add ${Math.round(d*15.67)} g hot water`, pour: { to: d => d*15.67, rate: 10 } },
       { at: 240, label: "Stir / scoop", targetFn: () => "Stir, scoop the crust" },
       { at: 540, label: "Press",        targetFn: () => "Plunge just past surface, pour" },
     ],
@@ -398,8 +431,8 @@ const RECIPES = {
     notes: "Japanese-style. Pour over fresh ice in a glass to serve.",
     totalDuration: 180,
     steps: [
-      { at: 0,   label: "Ice + bloom", targetFn: d => `Ice ${Math.round(d*6.15)} g, bloom ${Math.round(d*2)}-${Math.round(d*3)} g` },
-      { at: 45,  label: "Main pour",   targetFn: d => `Pour to ${Math.round(d*9.23)} g hot water` },
+      { at: 0,   label: "Ice + bloom", targetFn: d => `Ice ${Math.round(d*6.15)} g, bloom ${Math.round(d*2)}-${Math.round(d*3)} g`, pour: { to: d => d*2.5 } },
+      { at: 45,  label: "Main pour",   targetFn: d => `Pour to ${Math.round(d*9.23)} g hot water`, pour: { to: d => d*9.23 } },
       { at: 165, label: "Stir + swirl", targetFn: () => "One CW, one CCW, then swirl" },
     ],
   },
@@ -424,6 +457,8 @@ const DOSE_MAX = 200;
 const state = {
   recipeId: "pourOver",
   dose: 20,
+  inputMode: "grams",  // 'grams' | 'cups'
+  cups: 1,
   mode: "setup",       // 'setup' | 'brew'
   startedAt: null,
   currentStepIndex: -1,
@@ -475,6 +510,71 @@ function derive(recipe, dose) {
   return out;
 }
 
+// ---------- Cups ----------
+// A "cup" is 240 ml (8 oz) of brewed coffee in the mug. Grounds hold back
+// about 2 g of water per gram of coffee, so beverage = water in - 2 * dose.
+const CUP_ML = 240;
+const ABSORB = 2;
+const CUPS_STEP = 0.5;
+
+function beverageRatio(recipe) {
+  return derive(recipe, 1).water - ABSORB;
+}
+
+function cupsFromDose(recipe, dose) {
+  return dose * beverageRatio(recipe) / CUP_ML;
+}
+
+// Dose for a cup count, rounded to the nearest 0.5 g and clamped.
+function doseFromCups(recipe, cups) {
+  const raw = cups * CUP_ML / beverageRatio(recipe);
+  return clampDose(Math.round(raw * 2) / 2);
+}
+
+function maxCups(recipe) {
+  return Math.floor(cupsFromDose(recipe, DOSE_MAX) / CUPS_STEP) * CUPS_STEP;
+}
+
+function formatCups(c) {
+  const r = Math.round(c * 10) / 10;
+  return r.toString() + (r === 1 ? " cup" : " cups");
+}
+
+// ---------- Pour pace ----------
+// What the scale should read while pouring. Each pour step ramps from the
+// previous pour's target to its own at a steady rate (g/s), then holds.
+const POUR_RATE = 6; // gooseneck pace
+
+function pourPlan(recipe, dose) {
+  let level = 0;
+  return recipe.steps.map((step, i) => {
+    if (!step.pour) return null;
+    const to = step.pour.to(dose);
+    const from = level;
+    const next = recipe.steps[i + 1];
+    const windowEnd = next ? next.at : (recipe.totalDuration || step.at);
+    const dur = Math.min(Math.max(0, to - from) / (step.pour.rate || POUR_RATE), windowEnd - step.at);
+    level = to;
+    return { from, to, start: step.at, end: step.at + dur, holdUntil: windowEnd };
+  });
+}
+
+// Returns null when the current step is not a pour.
+function paceAt(recipe, dose, elapsedSec) {
+  const idx = currentStepFor(recipe.steps, elapsedSec);
+  if (idx < 0) return null;
+  const p = pourPlan(recipe, dose)[idx];
+  if (!p) return null;
+  const span = p.end - p.start;
+  const frac = span > 0 ? Math.max(0, Math.min(1, (elapsedSec - p.start) / span)) : 1;
+  return {
+    target: p.from + (p.to - p.from) * frac,
+    to: p.to,
+    pouring: frac < 1,
+    holdUntil: p.holdUntil,
+  };
+}
+
 // The point on the timeline that fills the ring. If a step is marked complete,
 // reaching that step means brewing is done; the remaining time is just settling.
 function effectiveTotalSec(recipe) {
@@ -503,6 +603,8 @@ function persist() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       recipeId: state.recipeId,
       dose: state.dose,
+      inputMode: state.inputMode,
+      cups: state.cups,
     }));
   } catch (_e) { /* ignore */ }
 }
@@ -517,6 +619,13 @@ function load() {
       state.dose = clampDose(parsed.dose);
     } else {
       state.dose = RECIPES[state.recipeId].defaultDose;
+    }
+    if (parsed && parsed.inputMode === "cups") state.inputMode = "cups";
+    if (parsed && typeof parsed.cups === "number" && parsed.cups > 0) state.cups = parsed.cups;
+    if (state.inputMode === "cups") {
+      const r = RECIPES[state.recipeId];
+      state.cups = Math.min(state.cups, maxCups(r));
+      state.dose = doseFromCups(r, state.cups);
     }
   } catch (_e) { /* ignore */ }
 }
@@ -580,6 +689,10 @@ function brewLoop() {
     if (timerEl) timerEl.textContent = elapsedText;
     const headerEl = document.getElementById("header-time");
     if (headerEl) headerEl.textContent = elapsedText;
+    const targetEl = document.getElementById("timer-target");
+    if (targetEl && paceAt(recipe, state.dose, elapsedSec)) {
+      fillTimerTarget(targetEl, recipe, state.currentStepIndex, elapsedSec);
+    }
     const progressEl = document.getElementById("step-progress");
     if (progressEl && state.currentStepIndex >= 0) {
       const cur = recipe.steps[state.currentStepIndex];
@@ -726,7 +839,12 @@ function renderSetup(recipe) {
       onclick: () => {
         if (id === state.recipeId) return;
         state.recipeId = id;
-        state.dose = RECIPES[id].defaultDose;
+        if (state.inputMode === "cups") {
+          state.cups = Math.min(state.cups, maxCups(RECIPES[id]));
+          state.dose = doseFromCups(RECIPES[id], state.cups);
+        } else {
+          state.dose = RECIPES[id].defaultDose;
+        }
         persist();
         render();
       },
@@ -736,29 +854,72 @@ function renderSetup(recipe) {
   recipeField.appendChild(pills);
   root.appendChild(recipeField);
 
-  // Dose input
+  // Dose input: by grams of coffee, or by cups of brewed coffee
+  const byCups = state.inputMode === "cups";
   const doseField = el("div", { class: "field" });
-  doseField.appendChild(el("div", { class: "label" }, "Coffee dose"));
+  const doseHead = el("div", { class: "dose-head" });
+  doseHead.appendChild(el("div", { class: "label" }, byCups ? "Cups" : "Coffee dose"));
+  const modePills = el("div", { class: "pills mode-pills" });
+  [["grams", "Grams"], ["cups", "Cups"]].forEach(([m, text]) => {
+    modePills.appendChild(el("button", {
+      type: "button",
+      class: "pill",
+      "aria-pressed": state.inputMode === m ? "true" : "false",
+      onclick: () => {
+        if (state.inputMode === m) return;
+        state.inputMode = m;
+        if (m === "cups") {
+          const c = Math.round(cupsFromDose(recipe, state.dose) / CUPS_STEP) * CUPS_STEP;
+          state.cups = Math.min(maxCups(recipe), Math.max(CUPS_STEP, c));
+          state.dose = doseFromCups(recipe, state.cups);
+        }
+        persist();
+        render();
+      },
+    }, text));
+  });
+  doseHead.appendChild(modePills);
+  doseField.appendChild(doseHead);
+
   const dose = el("div", { class: "dose" });
-  dose.appendChild(el("div", null, [
+  const doseText = String(d % 1 === 0 ? d : d.toFixed(1)) + " g coffee";
+  const cupsText = formatCups(byCups ? state.cups : cupsFromDose(recipe, d));
+  dose.appendChild(el("div", null, byCups ? [
+    el("div", { class: "dose-num" }, [
+      String(state.cups),
+      el("small", null, state.cups === 1 ? " cup" : " cups"),
+    ]),
+    el("div", { class: "dose-sub" }, doseText),
+  ] : [
     el("div", { class: "dose-num" }, [
       String(d % 1 === 0 ? d : d.toFixed(1)),
       el("small", null, " g"),
     ]),
+    el("div", { class: "dose-sub" }, "about " + cupsText),
   ]));
   const doseBtns = el("div", { class: "dose-buttons" });
+  const step = delta => {
+    if (byCups) {
+      state.cups = Math.min(maxCups(recipe), Math.max(CUPS_STEP, state.cups + delta * CUPS_STEP));
+      state.dose = doseFromCups(recipe, state.cups);
+    } else {
+      state.dose = clampDose(state.dose + delta);
+    }
+    persist();
+    render();
+  };
   const minus = el("button", {
     class: "dose-btn",
-    "aria-label": "Decrease dose",
-    onclick: () => { state.dose = clampDose(state.dose - 1); persist(); render(); },
+    "aria-label": byCups ? "Fewer cups" : "Decrease dose",
+    onclick: () => step(-1),
   }, "-");
-  if (d <= DOSE_MIN) minus.disabled = true;
+  if (byCups ? state.cups <= CUPS_STEP : d <= DOSE_MIN) minus.disabled = true;
   const plus = el("button", {
     class: "dose-btn",
-    "aria-label": "Increase dose",
-    onclick: () => { state.dose = clampDose(state.dose + 1); persist(); render(); },
+    "aria-label": byCups ? "More cups" : "Increase dose",
+    onclick: () => step(1),
   }, "+");
-  if (d >= DOSE_MAX) plus.disabled = true;
+  if (byCups ? state.cups >= maxCups(recipe) : d >= DOSE_MAX) plus.disabled = true;
   doseBtns.appendChild(minus); doseBtns.appendChild(plus);
   dose.appendChild(doseBtns);
   doseField.appendChild(dose);
@@ -814,6 +975,30 @@ function renderSetup(recipe) {
   return root;
 }
 
+// Text under the big clock. During a pour it shows what the scale should
+// read right now; otherwise the current step's instruction.
+function fillTimerTarget(node, recipe, idx, elapsed) {
+  node.innerHTML = "";
+  if (idx < 0) { node.textContent = "Get ready..."; return; }
+  const step = recipe.steps[idx];
+  if (!step) return;
+  const pace = paceAt(recipe, state.dose, elapsed);
+  if (pace) {
+    node.appendChild(el("div", { class: "timer-scale" }, [
+      String(Math.round(pace.target)),
+      el("small", null, " g"),
+    ]));
+    node.appendChild(document.createTextNode(pace.pouring
+      ? "pour to " + Math.round(pace.to) + " g"
+      : "hold, next at " + formatTime(pace.holdUntil)));
+  } else if (step.complete) {
+    node.appendChild(el("strong", null, "Done. " + step.targetFn(state.dose) + "."));
+  } else {
+    node.appendChild(document.createTextNode(step.label + ": "));
+    node.appendChild(el("strong", null, step.targetFn(state.dose)));
+  }
+}
+
 function renderBrew(recipe) {
   const elapsed = state.startedAt ? (Date.now() - state.startedAt) / 1000 : 0;
   const a = derive(recipe, state.dose);
@@ -866,17 +1051,7 @@ function renderBrew(recipe) {
   const timerContent = el("div", { class: "timer-content" });
   timerContent.appendChild(el("div", { class: "timer-big", id: "timer-big" }, formatTime(elapsed)));
   const timerTargetEl = el("div", { class: "timer-target", id: "timer-target" });
-  if (idx >= 0 && idx < recipe.steps.length) {
-    const step = recipe.steps[idx];
-    if (step.complete) {
-      timerTargetEl.appendChild(el("strong", null, "Done. " + step.targetFn(state.dose) + "."));
-    } else {
-      timerTargetEl.appendChild(document.createTextNode(step.label + ": "));
-      timerTargetEl.appendChild(el("strong", null, step.targetFn(state.dose)));
-    }
-  } else if (idx < 0) {
-    timerTargetEl.textContent = "Get ready...";
-  }
+  fillTimerTarget(timerTargetEl, recipe, idx, elapsed);
   timerContent.appendChild(timerTargetEl);
   timerCircle.appendChild(timerContent);
   timerBlock.appendChild(timerCircle);
@@ -941,6 +1116,18 @@ function runTests() {
   eq("clampDose(0) === 5", clampDose(0), 5);
   eq("clampDose(300) === 200", clampDose(300), 200);
   eq("clampDose(20) === 20", clampDose(20), 20);
+
+  // Cups
+  eq("doseFromCups(po, 1) === 16.5", doseFromCups(RECIPES.pourOver, 1), 16.5);
+  eq("doseFromCups(iced, 2) === 36", doseFromCups(RECIPES.iced, 2), 36);
+  eq("cupsFromDose(po, 16.5)*10 === 10", Math.round(cupsFromDose(RECIPES.pourOver, 16.5) * 10), 10);
+
+  // Pour pace
+  eq("pace po(20) t=0 === 0", paceAt(RECIPES.pourOver, 20, 0).target, 0);
+  eq("pace po(20) t=40 holds 50", paceAt(RECIPES.pourOver, 20, 40).target, 50);
+  eq("pace po(20) t=57.5 === 125", paceAt(RECIPES.pourOver, 20, 57.5).target, 125);
+  eq("pace po(20) t=110 is null", paceAt(RECIPES.pourOver, 20, 110), null);
+  eq("pace fp(30) t=47 === 470", Math.round(paceAt(RECIPES.frenchPress, 30, 47).target), 470);
 
   // Render
   let lines = [];
