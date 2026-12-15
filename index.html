@@ -401,7 +401,7 @@ const RECIPES = {
     notes: "Rinse/preheat dripper. Hotter water for lighter roast.",
     totalDuration: 150,
     steps: [
-      { at: 0,   label: "Bloom",    targetFn: d => `${Math.round(d*2)}-${Math.round(d*3)} g, swirl`, pour: { to: d => d*2.5 } },
+      { at: 0,   label: "Bloom",    targetFn: d => `${Math.round(d*2)}-${Math.round(d*3)} g, swirl`, pour: { to: d => d*2.5, paced: false } },
       { at: 45,  label: "Pour 1",   targetFn: d => `Pour to ${Math.round(d*16.65*0.6)} g`, pour: { to: d => d*16.65*0.6 } },
       { at: 75,  label: "Pour 2",   targetFn: d => `Pour to ${Math.round(d*16.65)} g`, pour: { to: d => d*16.65 } },
       { at: 105, label: "Drawdown", complete: true, targetFn: () => "Stir, swirl, let it draw" },
@@ -431,7 +431,7 @@ const RECIPES = {
     notes: "Japanese-style. Pour over fresh ice in a glass to serve.",
     totalDuration: 180,
     steps: [
-      { at: 0,   label: "Ice + bloom", targetFn: d => `Ice ${Math.round(d*6.15)} g, bloom ${Math.round(d*2)}-${Math.round(d*3)} g`, pour: { to: d => d*2.5 } },
+      { at: 0,   label: "Ice + bloom", targetFn: d => `Ice ${Math.round(d*6.15)} g, bloom ${Math.round(d*2)}-${Math.round(d*3)} g`, pour: { to: d => d*2.5, paced: false } },
       { at: 45,  label: "Main pour",   targetFn: d => `Pour to ${Math.round(d*9.23)} g hot water`, pour: { to: d => d*9.23 } },
       { at: 165, label: "Stir + swirl", targetFn: () => "One CW, one CCW, then swirl" },
     ],
@@ -549,6 +549,8 @@ function pourPlan(recipe, dose) {
   return recipe.steps.map((step, i) => {
     if (!step.pour) return null;
     const to = step.pour.to(dose);
+    // Unpaced pours (the bloom) still set the level the next pour ramps from.
+    if (step.pour.paced === false) { level = to; return null; }
     const from = level;
     const next = recipe.steps[i + 1];
     const windowEnd = next ? next.at : (recipe.totalDuration || step.at);
@@ -1114,8 +1116,8 @@ function runTests() {
   eq("cupsFromDose(po, 16.5)*10 === 10", Math.round(cupsFromDose(RECIPES.pourOver, 16.5) * 10), 10);
 
   // Pour pace
-  eq("pace po(20) t=0 === 0", paceAt(RECIPES.pourOver, 20, 0).target, 0);
-  eq("pace po(20) t=40 === 44.4", paceAt(RECIPES.pourOver, 20, 40).target, 44.4);
+  eq("pace po(20) bloom not paced", paceAt(RECIPES.pourOver, 20, 10), null);
+  eq("pace po(20) t=45 starts at bloom 50", paceAt(RECIPES.pourOver, 20, 45).target, 50);
   eq("pace po(20) t=57.5 === 112.4", paceAt(RECIPES.pourOver, 20, 57.5).target, 112.4);
   eq("pace po(20) t=110 is null", paceAt(RECIPES.pourOver, 20, 110), null);
   eq("pace fp(30) not paced", paceAt(RECIPES.frenchPress, 30, 10), null);

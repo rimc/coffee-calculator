@@ -91,10 +91,10 @@ eq("doseFromCups never exceeds max", doseFromCups(RECIPES.pourOver, maxCups(RECI
 eq("doseFromCups(coldBrew, 100) clamps to 200", doseFromCups(RECIPES.coldBrew, 100), 200);
 
 // Pour pace: each pour spread evenly across its whole step
-eq("pace po(20) t=0 === 0", paceAt(RECIPES.pourOver, 20, 0).target, 0);
-eq("pace po(20) t=4 === 4.4", paceAt(RECIPES.pourOver, 20, 4).target, 4.4);
-eq("pace po(20) t=40 === 44.4", paceAt(RECIPES.pourOver, 20, 40).target, 44.4);
-eq("pace po(20) t=44.99 reaches 50", paceAt(RECIPES.pourOver, 20, 44.99).target, 50);
+eq("pace po(20) t=0 bloom not paced", paceAt(RECIPES.pourOver, 20, 0), null);
+eq("pace po(20) t=44.99 bloom not paced", paceAt(RECIPES.pourOver, 20, 44.99), null);
+eq("pace po(20) t=45 starts at bloom 50", paceAt(RECIPES.pourOver, 20, 45).target, 50);
+eq("pace iced(32.5) t=10 bloom not paced", paceAt(RECIPES.iced, 32.5, 10), null);
 eq("pace po(20) t=57.5 === 112.4", paceAt(RECIPES.pourOver, 20, 57.5).target, 112.4);
 eq("pace po(20) t=100 === 310.8", paceAt(RECIPES.pourOver, 20, 100).target, 310.8);
 eq("pace po(20) t=110 is null (drawdown)", paceAt(RECIPES.pourOver, 20, 110), null);
