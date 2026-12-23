@@ -188,6 +188,139 @@ const timerSvg = buildTimerSvg(RECIPES.pourOver, 45);
 eq("timer SVG preserves 0 0 220 220 viewBox for crisp scaling",
   timerSvg.getAttribute("viewBox"), "0 0 220 220");
 
+// ---------- Step divider SVG & theme contrast assertions ----------
+function parseCssVars(block) {
+  const vars = {};
+  const re = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
+  let match;
+  while ((match = re.exec(block)) !== null) {
+    vars[match[1]] = match[2].trim();
+  }
+  return vars;
+}
+
+function resolveVar(rawValue, vars) {
+  const mVar = (rawValue || "").trim().match(/^var\((--[a-z0-9-]+)\)$/i);
+  return mVar ? vars[mVar[1]] : (rawValue || "").trim();
+}
+
+function parseHexColor(hex) {
+  const clean = (hex || "").replace(/^#/, "").trim();
+  const full = clean.length === 3
+    ? clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2]
+    : clean;
+  if (!/^[0-9a-f]{6}$/i.test(full)) {
+    throw new Error("Expected hex color, got: " + hex);
+  }
+  return [
+    parseInt(full.slice(0, 2), 16),
+    parseInt(full.slice(2, 4), 16),
+    parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance(hex) {
+  const [r, g, b] = parseHexColor(hex).map(v => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA, hexB) {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+const lightRootMatch = css.match(/^\s*:root\s*\{([^}]*)\}/m);
+const darkRootMatch = css.match(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}/m);
+const lightVars = parseCssVars(lightRootMatch ? lightRootMatch[1] : "");
+const darkVars = { ...lightVars, ...parseCssVars(darkRootMatch ? darkRootMatch[1] : "") };
+
+const timerBlockCss = cssBlock("\\.timer-block");
+const timerTrackCss = cssBlock("\\.timer-track");
+const timerProgressCss = cssBlock("\\.timer-progress");
+const cutoutCss = cssBlock("\\.timer-tick-cutout");
+const tickCss = cssBlock("\\.timer-tick");
+
+const blockBgToken = (timerBlockCss.match(/background:\s*([^;]+);/) || [])[1]?.trim();
+const trackStrokeToken = (timerTrackCss.match(/stroke:\s*([^;]+);/) || [])[1]?.trim();
+const progressStrokeToken = (timerProgressCss.match(/stroke:\s*([^;]+);/) || [])[1]?.trim();
+const cutoutStrokeToken = (cutoutCss.match(/stroke:\s*([^;]+);/) || [])[1]?.trim();
+const tickStrokeToken = (tickCss.match(/stroke:\s*([^;]+);/) || [])[1]?.trim();
+
+const trackWidth = Number((timerTrackCss.match(/stroke-width:\s*([0-9.]+)\s*;/) || [])[1]);
+const cutoutWidth = Number((cutoutCss.match(/stroke-width:\s*([0-9.]+)\s*;/) || [])[1]);
+const tickWidth = Number((tickCss.match(/stroke-width:\s*([0-9.]+)\s*;/) || [])[1]);
+
+eq(".timer-tick-cutout matches .timer-block surface token",
+  cutoutStrokeToken === "var(--surface)" && blockBgToken === "var(--surface)", true);
+eq(".timer-tick uses var(--fg-muted) token",
+  tickStrokeToken, "var(--fg-muted)");
+eq(".timer-tick-cutout stroke-width in 6..7 range and wider than ring stroke",
+  cutoutWidth >= 6 && cutoutWidth <= 7 && cutoutWidth >= trackWidth, true);
+eq(".timer-tick stroke-width in 2.5..3 range with clear cutout flanks",
+  tickWidth >= 2.5 && tickWidth <= 3 && (cutoutWidth - tickWidth) >= 3, true);
+
+for (const [themeName, vars] of [["light", lightVars], ["dark", darkVars]]) {
+  const surfaceHex = resolveVar(cutoutStrokeToken, vars);
+  const trackHex = resolveVar(trackStrokeToken, vars);
+  const progressHex = resolveVar(progressStrokeToken, vars);
+  const tickHex = resolveVar(tickStrokeToken, vars);
+
+  const tickVsSurface = contrastRatio(tickHex, surfaceHex);
+  const tickVsTrack = contrastRatio(tickHex, trackHex);
+  const progressVsCutout = contrastRatio(progressHex, surfaceHex);
+
+  eq(`${themeName} theme .timer-tick vs --surface contrast >= 3.5:1 (${tickVsSurface.toFixed(2)}:1)`,
+    tickVsSurface >= 3.5, true);
+  eq(`${themeName} theme .timer-tick vs --surface-2 track contrast >= 3.5:1 (${tickVsTrack.toFixed(2)}:1)`,
+    tickVsTrack >= 3.5, true);
+  eq(`${themeName} theme --accent arc vs --surface cutout contrast >= 3.5:1 (${progressVsCutout.toFixed(2)}:1)`,
+    progressVsCutout >= 3.5, true);
+}
+
+function verifySvgDividers(recipe, expectedBoundaries) {
+  const svg = buildTimerSvg(recipe, 30);
+  const kids = svg.children;
+  eq(`${recipe.id} SVG starts with track then progress arc beneath dividers`,
+    kids[0]?.getAttribute("class") === "timer-track" &&
+    kids[1]?.getAttribute("class") === "timer-progress", true);
+
+  const dividerNodes = kids.slice(2);
+  eq(`${recipe.id} SVG renders ${expectedBoundaries} two-layer divider pair(s)`,
+    dividerNodes.length, expectedBoundaries * 2);
+
+  let pairsAligned = true;
+  for (let i = 0; i < dividerNodes.length; i += 2) {
+    const under = dividerNodes[i];
+    const over = dividerNodes[i + 1];
+    if (!under || !over ||
+        under.tagName !== "LINE" || over.tagName !== "LINE" ||
+        under.getAttribute("class") !== "timer-tick-cutout" ||
+        over.getAttribute("class") !== "timer-tick") {
+      pairsAligned = false;
+      break;
+    }
+    for (const coord of ["x1", "y1", "x2", "y2"]) {
+      if (under.getAttribute(coord) !== over.getAttribute(coord)) {
+        pairsAligned = false;
+      }
+    }
+    // Verify radial span crosses the r=100 ring (stroke-width 6 -> 97..103)
+    const r1 = Math.hypot(Number(over.getAttribute("x1")) - 110, Number(over.getAttribute("y1")) - 110);
+    const r2 = Math.hypot(Number(over.getAttribute("x2")) - 110, Number(over.getAttribute("y2")) - 110);
+    if (!(r1 <= 94 && r2 >= 106)) pairsAligned = false;
+  }
+  eq(`${recipe.id} dividers paint cutout underneath aligned tick across ring`,
+    pairsAligned, true);
+}
+
+verifySvgDividers(RECIPES.pourOver, 2);
+verifySvgDividers(RECIPES.frenchPress, 1);
+verifySvgDividers(RECIPES.iced, 2);
+
 state.recipeId = "pourOver";
 state.dose = 20;
 const setupPo = renderSetup(RECIPES.pourOver);

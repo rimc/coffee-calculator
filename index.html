@@ -296,9 +296,14 @@
     stroke-width: 6;
     stroke-linecap: butt;
   }
+  .timer-tick-cutout {
+    stroke: var(--surface);
+    stroke-width: 6.5;
+    stroke-linecap: butt;
+  }
   .timer-tick {
-    stroke: var(--bg);
-    stroke-width: 4;
+    stroke: var(--fg-muted);
+    stroke-width: 2.75;
     stroke-linecap: butt;
   }
   .timer-content {
@@ -787,20 +792,22 @@ function buildTimerSvg(recipe, elapsed) {
   });
   svg.appendChild(progress);
 
-  // Tick marks at each step boundary, except 0, end, and any "complete" marker.
+  // Two-layer radial dividers at each step boundary (except 0, end, and any "complete" marker):
+  // a wider card-colored cutout underneath breaks the ring cleanly, topped by a crisp muted tick.
   if (total > 0) {
     const tickHalf = 8;
     recipe.steps.forEach(step => {
       if (step.complete || step.at <= 0 || step.at >= total) return;
       const phi = (step.at / total) * 2 * Math.PI;
       const sx = Math.sin(phi), cy = Math.cos(phi);
-      svg.appendChild(svgEl("line", {
-        class: "timer-tick",
+      const coords = {
         x1: (TIMER_CX + (TIMER_R - tickHalf) * sx).toFixed(3),
         y1: (TIMER_CY - (TIMER_R - tickHalf) * cy).toFixed(3),
         x2: (TIMER_CX + (TIMER_R + tickHalf) * sx).toFixed(3),
         y2: (TIMER_CY - (TIMER_R + tickHalf) * cy).toFixed(3),
-      }));
+      };
+      svg.appendChild(svgEl("line", { class: "timer-tick-cutout", ...coords }));
+      svg.appendChild(svgEl("line", { class: "timer-tick", ...coords }));
     });
   }
 
@@ -1153,6 +1160,12 @@ function runTests() {
     brewDom.children.length === 2 &&
     brewDom.children[0].className === "screen-body" &&
     brewDom.children[1].className === "btn-secondary" ? 1 : 0, 1);
+
+  const svgPo = buildTimerSvg(RECIPES.pourOver, 45);
+  const svgChildren = Array.from(svgPo.children);
+  eq("pourOver ring renders 2 cutout + 2 foreground step dividers",
+    svgChildren.filter(n => n.getAttribute("class") === "timer-tick-cutout").length === 2 &&
+    svgChildren.filter(n => n.getAttribute("class") === "timer-tick").length === 2 ? 1 : 0, 1);
 
   // Render
   let lines = [];
