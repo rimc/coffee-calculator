@@ -51,12 +51,13 @@
   #app {
     max-width: 480px;
     margin: 0 auto;
-    padding: 18px 16px 24px;
+    padding: max(12px, env(safe-area-inset-top, 0px)) 16px max(14px, env(safe-area-inset-bottom, 0px));
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    min-height: 100vh;
-    min-height: 100dvh;
+    gap: 12px;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
   }
   .label {
     font-size: 11px;
@@ -69,8 +70,20 @@
   .brew {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
     flex: 1;
+    min-height: 0;
+  }
+  .screen-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    margin: 0 -4px;
+    padding: 2px 4px;
   }
   .pills {
     display: flex;
@@ -103,7 +116,7 @@
   .dose {
     background: var(--surface);
     border-radius: 14px;
-    padding: 14px 18px;
+    padding: 12px 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -142,11 +155,11 @@
     font-size: 13px;
   }
   .timer-scale {
-    font-size: 30px;
+    font-size: 26px;
     font-weight: 600;
     color: var(--fg);
     line-height: 1.1;
-    margin-top: 8px;
+    margin-top: 6px;
   }
   .timer-scale small {
     font-size: 14px;
@@ -174,13 +187,13 @@
   .amounts {
     background: var(--surface);
     border-radius: 14px;
-    padding: 6px 16px;
+    padding: 4px 16px;
   }
   .amount-row {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    padding: 11px 0;
+    padding: 8px 0;
     border-bottom: 1px solid var(--border);
     font-size: 14px;
   }
@@ -196,16 +209,16 @@
   .steps-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     background: var(--surface);
     border-radius: 14px;
-    padding: 10px;
+    padding: 8px;
   }
   .step-row {
     display: grid;
     grid-template-columns: 56px 1fr;
     gap: 10px;
-    padding: 12px;
+    padding: 10px 12px;
     border-radius: 10px;
     font-size: 14px;
     transition: background 0.2s, color 0.2s;
@@ -240,7 +253,7 @@
     color: var(--fg);
     font-weight: 600;
     border: 1.5px solid var(--accent);
-    padding: 10.5px;
+    padding: 8.5px 10.5px;
   }
   .step-row.complete.current .t { color: var(--accent); font-weight: 600; }
   .step-progress {
@@ -254,7 +267,7 @@
     pointer-events: none;
   }
   .timer-block {
-    padding: 16px;
+    padding: 12px;
     display: flex;
     justify-content: center;
     background: var(--surface);
@@ -262,8 +275,8 @@
   }
   .timer-circle {
     position: relative;
-    width: 220px;
-    height: 220px;
+    width: 188px;
+    height: 188px;
     max-width: 100%;
   }
   .timer-circle svg {
@@ -299,19 +312,19 @@
     padding: 0 16px;
   }
   .timer-big {
-    font-size: 56px;
+    font-size: 48px;
     font-weight: 700;
     color: var(--accent);
     line-height: 1;
     font-variant-numeric: tabular-nums;
   }
   .timer-target {
-    font-size: 14px;
+    font-size: 13px;
     color: var(--fg-muted);
-    margin-top: 8px;
+    margin-top: 6px;
     min-height: 1em;
     line-height: 1.35;
-    max-width: 180px;
+    max-width: 156px;
   }
   .timer-target strong {
     color: var(--fg);
@@ -320,10 +333,11 @@
     margin-top: 2px;
   }
   .btn-primary, .btn-secondary {
+    flex-shrink: 0;
     margin-top: auto;
     border: none;
-    padding: 32px 16px;
-    min-height: 100px;
+    padding: 18px 16px;
+    min-height: 58px;
     border-radius: 14px;
     font-size: 17px;
     font-weight: 600;
@@ -820,6 +834,7 @@ function renderSetup(recipe) {
   const d = state.dose;
   const a = derive(recipe, d);
   const root = el("div", { class: "setup" });
+  const body = el("div", { class: "screen-body" });
 
   // Recipe pills
   const recipeField = el("div", { class: "field" });
@@ -847,7 +862,7 @@ function renderSetup(recipe) {
     pills.appendChild(p);
   });
   recipeField.appendChild(pills);
-  root.appendChild(recipeField);
+  body.appendChild(recipeField);
 
   // Dose input: by grams of coffee, or by cups of brewed coffee
   const byCups = state.inputMode === "cups";
@@ -918,7 +933,7 @@ function renderSetup(recipe) {
   doseBtns.appendChild(minus); doseBtns.appendChild(plus);
   dose.appendChild(doseBtns);
   doseField.appendChild(dose);
-  root.appendChild(doseField);
+  body.appendChild(doseField);
 
   // Amounts table
   const amounts = el("div", { class: "amounts" });
@@ -953,11 +968,13 @@ function renderSetup(recipe) {
     addRow("Steep", a.brewTime);
     addRow("Grind", a.grind);
   }
-  root.appendChild(amounts);
+  body.appendChild(amounts);
 
   if (recipe.notes) {
-    root.appendChild(el("div", { class: "recipe-notes" }, recipe.notes));
+    body.appendChild(el("div", { class: "recipe-notes" }, recipe.notes));
   }
+
+  root.appendChild(body);
 
   // Start button (hidden for cold brew)
   if (recipe.steps.length > 0) {
@@ -997,9 +1014,10 @@ function renderBrew(recipe) {
   const a = derive(recipe, state.dose);
   const idx = state.currentStepIndex;
   const root = el("div", { class: "brew" });
+  const body = el("div", { class: "screen-body" });
 
   // Header
-  root.appendChild(el("div", { class: "header" }, [
+  body.appendChild(el("div", { class: "header" }, [
     el("strong", null, recipe.name),
     el("span", { id: "header-time" }, formatTime(elapsed)),
   ]));
@@ -1008,7 +1026,7 @@ function renderBrew(recipe) {
   const sum = el("div", { class: "pills summary-pills" });
   const summaryText = formatGrams(state.dose) + " / " + formatGrams(a.water);
   sum.appendChild(el("div", { class: "pill", "aria-pressed": "true" }, summaryText));
-  root.appendChild(sum);
+  body.appendChild(sum);
 
   // Steps list
   const steps = el("div", { class: "steps-list" });
@@ -1035,7 +1053,7 @@ function renderBrew(recipe) {
     }
     steps.appendChild(row);
   });
-  root.appendChild(steps);
+  body.appendChild(steps);
 
   // Big timer with circular progress
   const timerBlock = el("div", { class: "timer-block" });
@@ -1048,7 +1066,9 @@ function renderBrew(recipe) {
   timerContent.appendChild(timerTargetEl);
   timerCircle.appendChild(timerContent);
   timerBlock.appendChild(timerCircle);
-  root.appendChild(timerBlock);
+  body.appendChild(timerBlock);
+
+  root.appendChild(body);
 
   // Stop
   root.appendChild(el("button", {
@@ -1121,6 +1141,18 @@ function runTests() {
   eq("pace po(20) t=57.5 === 112.4", paceAt(RECIPES.pourOver, 20, 57.5).target, 112.4);
   eq("pace po(20) t=110 is null", paceAt(RECIPES.pourOver, 20, 110), null);
   eq("pace fp(30) not paced", paceAt(RECIPES.frenchPress, 30, 10), null);
+
+  // Layout structure: CTA stays pinned outside scrollable screen-body
+  const setupDom = renderSetup(RECIPES.pourOver);
+  eq("setup pins btn-primary outside screen-body",
+    setupDom.children.length === 2 &&
+    setupDom.children[0].className === "screen-body" &&
+    setupDom.children[1].className === "btn-primary" ? 1 : 0, 1);
+  const brewDom = renderBrew(RECIPES.pourOver);
+  eq("brew pins btn-secondary outside screen-body",
+    brewDom.children.length === 2 &&
+    brewDom.children[0].className === "screen-body" &&
+    brewDom.children[1].className === "btn-secondary" ? 1 : 0, 1);
 
   // Render
   let lines = [];

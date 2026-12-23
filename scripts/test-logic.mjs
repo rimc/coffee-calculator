@@ -9,34 +9,71 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(resolve(__dirname, "..", "index.html"), "utf8");
 
-// Extract the script body (between the only <script> tag).
+// Extract the style and script bodies.
+const styleMatch = html.match(/<style>([\s\S]*?)<\/style>/);
+if (!styleMatch) { console.error("no <style> block found"); process.exit(2); }
+const css = styleMatch[1];
+
 const m = html.match(/<script>([\s\S]*?)<\/script>/);
 if (!m) { console.error("no <script> block found"); process.exit(2); }
 const script = m[1];
 
-// Strip browser-only sections so Node can eval the pure logic.
+// Strip browser-only sections so Node can eval the pure logic and DOM builders.
 let trimmed = script
   .replace(/window\.addEventListener[\s\S]*$/, "")
   .replace(/document\.addEventListener[\s\S]*?\}\);\s*/g, "")
   // The renderTests call references `document.body`; we'll skip it.
   .replace(/if \(location\.search[\s\S]*?\}\s*$/, "");
 
-// runTests() and render() both touch DOM. We only call runTests-equivalents below,
-// so we just need RECIPES, derive, currentStepFor, clampDose. The whole script
-// defines them at the top before any DOM access, so an eval will succeed if we
-// also stub `localStorage` and `window`.
-
+// Minimal DOM stub so renderSetup / renderBrew / buildTimerSvg can execute in Node.
 const sandbox = `
+function makeNode(tag) {
+  return {
+    tagName: String(tag).toUpperCase(),
+    className: "",
+    id: "",
+    disabled: false,
+    style: {},
+    attrs: {},
+    children: [],
+    _text: "",
+    set innerHTML(v) { this._text = v; if (v === "") this.children = []; },
+    get innerHTML() { return this._text; },
+    set textContent(v) { this._text = String(v); this.children = []; },
+    get textContent() {
+      return this._text + this.children.map(c => c.textContent || "").join("");
+    },
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+      if (k === "id") this.id = String(v);
+      if (k === "class") this.className = String(v);
+    },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    addEventListener() {},
+    appendChild(c) { this.children.push(c); return c; },
+  };
+}
 const localStorage = { getItem: () => null, setItem: () => {} };
 const window = {};
-const document = { addEventListener: () => {} };
+const document = {
+  addEventListener: () => {},
+  createElement: tag => makeNode(tag),
+  createElementNS: (_ns, tag) => makeNode(tag),
+  createTextNode: text => ({ textContent: String(text), children: [] }),
+};
 `;
 
 eval(sandbox + trimmed + `
-globalThis._tests = { RECIPES, derive, currentStepFor, clampDose, doseFromCups, cupsFromDose, maxCups, paceAt };
+globalThis._tests = {
+  RECIPES, derive, currentStepFor, clampDose, doseFromCups, cupsFromDose,
+  maxCups, paceAt, renderSetup, renderBrew, buildTimerSvg, state,
+};
 `);
 
-const { RECIPES, derive, currentStepFor, clampDose, doseFromCups, cupsFromDose, maxCups, paceAt } = globalThis._tests;
+const {
+  RECIPES, derive, currentStepFor, clampDose, doseFromCups, cupsFromDose,
+  maxCups, paceAt, renderSetup, renderBrew, buildTimerSvg, state,
+} = globalThis._tests;
 
 let pass = 0, fail = 0;
 function eq(label, actual, expected) {
@@ -102,6 +139,76 @@ eq("pace po(60) t=60 === 374.7", paceAt(RECIPES.pourOver, 60, 60).target, 374.7)
 eq("pace fp(30) fill not paced", paceAt(RECIPES.frenchPress, 30, 10), null);
 eq("pace fp(30) t=300 is null (stir)", paceAt(RECIPES.frenchPress, 30, 300), null);
 eq("pace iced(32.5) t=100 === 181.5", paceAt(RECIPES.iced, 32.5, 100).target, 181.5);
+
+// ---------- Mobile viewport layout assertions ----------
+function cssBlock(selectorPattern) {
+  const re = new RegExp(selectorPattern + "\\s*\\{([^}]*)\\}");
+  const hit = css.match(re);
+  return hit ? hit[1] : "";
+}
+
+const appCss = cssBlock("#app");
+eq("#app locks viewport height to 100dvh", /height:\s*100dvh\s*;/.test(appCss), true);
+eq("#app includes 100vh fallback", /height:\s*100vh\s*;/.test(appCss), true);
+eq("#app hides outer overflow", /overflow:\s*hidden\s*;/.test(appCss), true);
+eq("#app gap tightened to 12px", /gap:\s*12px\s*;/.test(appCss), true);
+
+const panelCss = cssBlock("\\.setup,\\s*\\.brew");
+eq(".setup/.brew flex column fills #app with min-height: 0",
+  /flex:\s*1\s*;/.test(panelCss) && /min-height:\s*0\s*;/.test(panelCss), true);
+eq(".setup/.brew gap tightened to 12px", /gap:\s*12px\s*;/.test(panelCss), true);
+
+const bodyCss = cssBlock("\\.screen-body");
+eq(".screen-body scrolls inner content only",
+  /flex:\s*1\s*;/.test(bodyCss) &&
+  /min-height:\s*0\s*;/.test(bodyCss) &&
+  /overflow-y:\s*auto\s*;/.test(bodyCss), true);
+
+const btnCss = cssBlock("\\.btn-primary,\\s*\\.btn-secondary");
+const btnMinH = Number((btnCss.match(/min-height:\s*(\d+)px/) || [])[1]);
+const btnPadV = Number((btnCss.match(/padding:\s*(\d+)px\s+\d+px/) || [])[1]);
+eq("CTA button min-height stays between 44px touch floor and 64px",
+  btnMinH >= 44 && btnMinH <= 64, true);
+eq("CTA button vertical padding trimmed to <= 20px",
+  btnPadV >= 14 && btnPadV <= 20, true);
+eq("CTA button does not shrink in short viewports",
+  /flex-shrink:\s*0\s*;/.test(btnCss), true);
+
+const amountRowCss = cssBlock("\\.amount-row");
+const rowPadV = Number((amountRowCss.match(/padding:\s*(\d+)px\s+0/) || [])[1]);
+eq(".amount-row vertical padding tightened on Setup", rowPadV >= 6 && rowPadV <= 9, true);
+
+const timerCircleCss = cssBlock("\\.timer-circle");
+const circleW = Number((timerCircleCss.match(/width:\s*(\d+)px/) || [])[1]);
+const circleH = Number((timerCircleCss.match(/height:\s*(\d+)px/) || [])[1]);
+eq(".timer-circle scaled down cleanly for mobile Brew fit",
+  circleW === circleH && circleW >= 170 && circleW <= 200, true);
+
+const timerSvg = buildTimerSvg(RECIPES.pourOver, 45);
+eq("timer SVG preserves 0 0 220 220 viewBox for crisp scaling",
+  timerSvg.getAttribute("viewBox"), "0 0 220 220");
+
+state.recipeId = "pourOver";
+state.dose = 20;
+const setupPo = renderSetup(RECIPES.pourOver);
+eq("renderSetup(pourOver) separates scrollable screen-body and pinned Start button",
+  setupPo.children.length === 2 &&
+  setupPo.children[0].className === "screen-body" &&
+  setupPo.children[1].className === "btn-primary" &&
+  setupPo.children[1].textContent === "Start brew", true);
+
+const setupCb = renderSetup(RECIPES.coldBrew);
+eq("renderSetup(coldBrew) renders screen-body without a Start button",
+  setupCb.children.length === 1 && setupCb.children[0].className === "screen-body", true);
+
+state.startedAt = Date.now() - 50000;
+state.currentStepIndex = 1;
+const brewPo = renderBrew(RECIPES.pourOver);
+eq("renderBrew(pourOver) separates scrollable screen-body and pinned Stop button",
+  brewPo.children.length === 2 &&
+  brewPo.children[0].className === "screen-body" &&
+  brewPo.children[1].className === "btn-secondary" &&
+  brewPo.children[1].textContent === "Stop", true);
 
 console.log("\nTotal: " + pass + " pass, " + fail + " fail");
 process.exit(fail === 0 ? 0 : 1);
